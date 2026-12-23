@@ -1,0 +1,50 @@
+name: Protocol parameter alert
+
+on:
+  schedule:
+    - cron: '17 */6 * * *' # The script exits at once unless a new epoch has started.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: parameter-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Look for a new epoch
+        id: check
+        continue-on-error: true # Networks that worked still get published; the last step reports the failure.
+        run: |
+          set -o pipefail
+          node monitor.mjs check | tee -a "$GITHUB_STEP_SUMMARY"
+      # Off by default. Set the repository variable PARAM_ALERT_ISSUES to true to open issues.
+      - name: Open one issue per network and epoch
+        if: vars.PARAM_ALERT_ISSUES == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh issue list --state all --limit 1000 --json title --jq '.[].title' > "$RUNNER_TEMP/titles"
+          for report in $(git ls-files --others --exclude-standard alerts | grep '\.json$' || true); do
+            title=$(jq -r .title "$report")
+            grep -qxF "$title" "$RUNNER_TEMP/titles" || gh issue create --title "$title" --body-file "${report%.json}.md"
+          done
+      - name: Keep the checked epoch and reports
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for path in state alerts; do [ -d "$path" ] && git add "$path"; done
+          git diff --cached --quiet || { git commit -m 'Record checked epoch' && git push; }
+      - name: Fail visibly if a network could not be read
+        if: steps.check.outcome == 'failure'
+        run: exit 1

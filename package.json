@@ -1,0 +1,12 @@
+{
+  "name": "cardano-parameter-alert",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "replay": "node monitor.mjs replay --fixture fixtures/mainnet.json --epoch"
+  }
+}
